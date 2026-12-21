@@ -42,7 +42,7 @@ soundcore_device!(
 
         builder.serial_number_and_dual_firmware_version();
         builder.tws_status();
-        builder.dual_battery(5);
+        builder.dual_battery(10);
     },
     {
         HashMap::from([(
@@ -211,6 +211,9 @@ mod tests {
             (SettingId::FirmwareVersionLeft, "19.43".into()),
             (SettingId::FirmwareVersionRight, "19.43".into()),
             (SettingId::SerialNumber, "39493F249E2DB6F4".into()),
+            // the R50i reports battery on a scale of 0 to 10
+            (SettingId::BatteryLevelLeft, "3/10".into()),
+            (SettingId::BatteryLevelRight, "3/10".into()),
             (SettingId::TouchTone, false.into()),
             (SettingId::GamingMode, false.into()),
             (
