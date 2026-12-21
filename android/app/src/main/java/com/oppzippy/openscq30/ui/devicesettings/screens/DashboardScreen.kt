@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -75,10 +77,12 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
 import com.oppzippy.openscq30.lib.wrapper.Value
 import com.oppzippy.openscq30.lib.wrapper.toValue
 import com.oppzippy.openscq30.ui.devicesettings.batteryFraction
+import com.oppzippy.openscq30.ui.devicesettings.buttonGestures
 import com.oppzippy.openscq30.ui.devicesettings.composables.ReadOnlyEqualizer
 import com.oppzippy.openscq30.ui.devicesettings.dashboardBatterySettingIds
 import com.oppzippy.openscq30.ui.devicesettings.dashboardCards
 import com.oppzippy.openscq30.ui.devicesettings.isCharging
+import com.oppzippy.openscq30.ui.devicesettings.soundSwitchIds
 import com.oppzippy.openscq30.ui.theme.StageTheme
 import com.oppzippy.openscq30.ui.theme.stageAmber
 import com.oppzippy.openscq30.ui.theme.stageBone
@@ -136,6 +140,10 @@ fun DashboardScreen(
                     )
 
                     "dualConnections" -> DevicesCard(byId, setSettings)
+
+                    "buttonConfiguration" -> ButtonsCard(byId, setSettings) {
+                        LinkRow(translateCategoryId("buttonConfiguration")) { onOpenCategory("buttonConfiguration") }
+                    }
 
                     else -> ControlsCard(card.settingIds, byId, setSettings) {
                         card.categoryId?.let { id -> LinkRow(translateCategoryId(id)) { onOpenCategory(id) } }
@@ -225,13 +233,189 @@ private fun Stage(model: String, settings: Map<String, Setting>, lights: List<Co
             beat = { if (playing) abs(sin(seconds.value * 2f * PI.toFloat())).pow(4) else 0f },
         )
         val ids = dashboardBatterySettingIds(settings.keys)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ids.forEach { settingId ->
-                val setting = settings[settingId] as? Setting.InformationSetting ?: return@forEach
-                val name = if (ids.size == 1) null else translateSettingId(settingId)
-                BatteryPill(name, setting.translatedValue, isCharging(settings, settingId))
+        if ("batteryLevelLeft" in ids || "batteryLevelRight" in ids) {
+            EarbudBatteries(settings, ids)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ids.forEach { settingId ->
+                    val setting = settings[settingId] as? Setting.InformationSetting ?: return@forEach
+                    val name = if (ids.size == 1) null else translateSettingId(settingId)
+                    BatteryPill(name, setting.translatedValue, isCharging(settings, settingId))
+                }
             }
         }
+    }
+}
+
+/** What each touch on the earbuds does, laid out as the earbuds are worn so left and right are never mixed up */
+@Composable
+private fun ButtonsCard(settings: Map<String, Setting>, setSettings: SetSettings, footer: @Composable () -> Unit) {
+    val gestureNames = mapOf(
+        "SinglePress" to R.string.gesture_tap,
+        "DoublePress" to R.string.gesture_double_tap,
+        "TriplePress" to R.string.gesture_triple_tap,
+        "LongPress" to R.string.gesture_hold,
+    )
+    DashboardCardSurface {
+        val sided = buttonGestures.any { "left$it" in settings || "right$it" in settings }
+        if (sided) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(R.string.left_earbud, R.string.right_earbud).forEach {
+                    Text(
+                        stringResource(it),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        buttonGestures.forEach { gesture ->
+            val ids = if (sided) {
+                listOf("left$gesture", "right$gesture")
+            } else {
+                listOf(
+                    if (gesture == "LongPress") "mfbLongPress" else gesture.replaceFirstChar(Char::lowercase),
+                )
+            }
+            if (ids.none { it in settings }) return@forEach
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(gestureNames.getValue(gesture)), style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ids.forEach { settingId ->
+                        ActionPicker(settings[settingId], Modifier.weight(1f)) { setSettings(listOf(settingId to it)) }
+                    }
+                }
+            }
+        }
+        footer()
+    }
+}
+
+/** The action of one touch, changed from a menu that opens over it */
+@Composable
+private fun ActionPicker(setting: Setting?, modifier: Modifier, onChange: (Value) -> Unit) {
+    val (select, current, optional) = when (setting) {
+        is Setting.SelectSetting -> Triple(setting.setting, setting.value, false)
+
+        is Setting.OptionalSelectSetting -> Triple(setting.setting, setting.value, true)
+
+        else -> {
+            Spacer(modifier)
+            return
+        }
+    }
+    var open by remember { mutableStateOf(false) }
+    val label = select.options.indexOf(current).takeIf { it >= 0 }?.let { select.localizedOptions[it] }
+        ?: stringResource(R.string.none)
+    Box(modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .clickable { open = true }
+                .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+            Icon(
+                painterResource(R.drawable.arrow_drop_down_24px),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            select.options.zip(select.localizedOptions).forEach { (option, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = {
+                        open = false
+                        onChange(if (optional) (option as String?).toValue() else option.toValue())
+                    },
+                )
+            }
+            if (optional) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.none)) },
+                    onClick = {
+                        open = false
+                        onChange((null as String?).toValue())
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Each earbud and the case with their own level, so that a low side is easy to spot */
+@Composable
+private fun EarbudBatteries(settings: Map<String, Setting>, ids: List<String>) {
+    Row(
+        modifier = Modifier.padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ids.forEach { settingId ->
+            val setting = settings[settingId] as? Setting.InformationSetting ?: return@forEach
+            val fraction = batteryFraction(setting.translatedValue) ?: return@forEach
+            val label = when (settingId) {
+                "batteryLevelLeft" -> R.string.left_earbud
+                "batteryLevelRight" -> R.string.right_earbud
+                "caseBatteryLevel" -> R.string.charging_case
+                else -> R.string.battery_label
+            }
+            BatteryTile(
+                label = stringResource(label),
+                percent = (fraction * 100).roundToInt(),
+                charging = isCharging(settings, settingId),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryTile(label: String, percent: Int, charging: Boolean) {
+    val color = if (!charging && percent <= 20) Color(0xFFFF8A80) else Color(0xFF7CF0A8)
+    Column(
+        modifier = Modifier
+            .width(96.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.1f))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "$percent%",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                modifier = Modifier.weight(1f),
+            )
+            if (charging) {
+                Icon(
+                    painterResource(R.drawable.bolt_24px),
+                    contentDescription = stringResource(R.string.charging),
+                    tint = color,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.2f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(percent / 100f)
+                    .height(6.dp)
+                    .background(color),
+            )
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
     }
 }
 
@@ -274,7 +458,13 @@ private fun ControlsCard(
                 row.forEach { settingId ->
                     SquareToggle(
                         name = translateSettingId(settingId),
-                        icon = if (settingId == "bassUp") R.drawable.bass_24px else R.drawable.bluetooth_24px,
+                        icon = when (settingId) {
+                            "bassUp" -> R.drawable.bass_24px
+                            "surroundSound" -> R.drawable.surround_24px
+                            "gamingMode" -> R.drawable.gamepad_24px
+                            in soundSwitchIds -> R.drawable.graphic_bars_24px
+                            else -> R.drawable.bluetooth_24px
+                        },
                         checked = (settings.getValue(settingId) as Setting.ToggleSetting).value,
                         onChange = { setSettings(listOf(settingId to it.toValue())) },
                         modifier = Modifier.weight(1f),

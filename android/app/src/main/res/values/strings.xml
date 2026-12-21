@@ -162,4 +162,12 @@
     <string name="forget_device_prompt">It will have to be paired again before it can connect.</string>
     <string name="connect">Connect</string>
     <string name="remove">Remove</string>
+    <string name="left_earbud">Left</string>
+    <string name="right_earbud">Right</string>
+    <string name="charging_case">Case</string>
+    <string name="battery_label">Battery</string>
+    <string name="gesture_tap">Tap</string>
+    <string name="gesture_double_tap">Double tap</string>
+    <string name="gesture_triple_tap">Triple tap</string>
+    <string name="gesture_hold">Press and hold</string>
 </resources>

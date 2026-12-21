@@ -23,6 +23,8 @@ pub enum Icon {
     Plus,
     Close,
     Playing,
+    Surround,
+    Gamepad,
 }
 
 impl Icon {
@@ -63,6 +65,12 @@ impl Icon {
             Self::Plus => stroked!(r##"<path d="M12,5v14M5,12h14"/>"##),
             Self::Close => stroked!(r##"<path d="M6,6l12,12M18,6L6,18"/>"##),
             Self::Playing => stroked!(r##"<path d="M5,10v7M10,5v12M15,12v5M20,8v9"/>"##),
+            Self::Surround => stroked!(
+                r##"<path d="M8,8.5a5,5 0 0 0 0,7M16,8.5a5,5 0 0 1 0,7M4.5,5a10,10 0 0 0 0,14M19.5,5a10,10 0 0 1 0,14"/>"##
+            ),
+            Self::Gamepad => stroked!(
+                r##"<path d="M6,11h4M8,9v4M15,12h0.01M18,10h0.01M17.3,5H6.7A4.7,4.7 0 0 0 2,9.7v4.6A3.7,3.7 0 0 0 9.2,15.5L10,14h4l0.8,1.5A3.7,3.7 0 0 0 22,14.3V9.7A4.7,4.7 0 0 0 17.3,5Z"/>"##
+            ),
         }
         .as_bytes()
     }
@@ -353,6 +361,48 @@ pub fn battery_pill<'a, M: 'a>(label: String, percent: u8, charging: bool) -> El
             ..Color::WHITE
         },
         40.0,
+    ))
+    .into()
+}
+
+/// One earbud or the case, with its own level so that a low side is easy to spot
+pub fn battery_tile<'a, M: 'a>(label: String, percent: u8, charging: bool) -> Element<'a, M> {
+    let color = if !charging && percent <= 20 {
+        Color::from_rgb8(0xFF, 0x8A, 0x80)
+    } else {
+        Color::from_rgb8(0x7C, 0xF0, 0xA8)
+    };
+    let level = if charging {
+        format!("⚡ {percent}%")
+    } else {
+        format!("{percent}%")
+    };
+    let gauge =
+        widget::container(bar(68.0 * f32::from(percent) / 100.0, color).height(Length::Fixed(6.0)))
+            .width(Length::Fixed(68.0))
+            .class(pill(
+                Color {
+                    a: 0.2,
+                    ..Color::WHITE
+                },
+                3.0,
+            ));
+    widget::container(
+        widget::column![
+            widget::text::title4(level),
+            gauge,
+            widget::text::caption(label)
+        ]
+        .spacing(6),
+    )
+    .padding([12, 14])
+    .width(Length::Fixed(96.0))
+    .class(pill(
+        Color {
+            a: 0.1,
+            ..Color::WHITE
+        },
+        20.0,
     ))
     .into()
 }

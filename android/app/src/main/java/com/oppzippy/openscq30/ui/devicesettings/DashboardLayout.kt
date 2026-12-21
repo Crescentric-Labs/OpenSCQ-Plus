@@ -10,9 +10,27 @@ import com.oppzippy.openscq30.lib.wrapper.Setting
  */
 data class DashboardCard(val settingIds: List<String>, val categoryId: String?)
 
+/** What a touch can be: each is set separately for the left and right earbud, or once for a single button */
+val buttonGestures = listOf("SinglePress", "DoublePress", "TriplePress", "LongPress")
+
+private val buttonSettingIds: List<String> =
+    buttonGestures.flatMap { listOf("left$it", "right$it", it.replaceFirstChar(Char::lowercase)) } + "mfbLongPress"
+
+/** Switches that change how the sound is processed */
+val soundSwitchIds = listOf(
+    "surroundSound",
+    "immersiveExperience",
+    "dolbyAudio",
+    "ldac",
+    "soundLeakCompensation",
+    "gamingMode",
+)
+
 private val cardTemplates = listOf(
     DashboardCard(listOf("volume", "ambientSoundMode", "bassUp", "auracast"), "soundModes"),
     DashboardCard(listOf("presetEqualizerProfile"), "equalizer"),
+    DashboardCard(soundSwitchIds, null),
+    DashboardCard(buttonSettingIds, "buttonConfiguration"),
     DashboardCard(listOf("lightsEnabled", "lightsBrightness", "lightsMode", "buttonLight"), "lights"),
     DashboardCard(
         listOf("dualConnections", "dualConnectionsDevices", "dualConnectionsPlayingDevice"),

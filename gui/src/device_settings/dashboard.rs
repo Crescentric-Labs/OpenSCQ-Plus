@@ -27,7 +27,61 @@ struct Card {
     category: CategoryId,
 }
 
-const CARDS: [Card; 4] = [
+/// Switches that change how the sound is processed
+const SOUND_SWITCHES: [SettingId; 6] = [
+    SettingId::SurroundSound,
+    SettingId::ImmersiveExperience,
+    SettingId::DolbyAudio,
+    SettingId::Ldac,
+    SettingId::SoundLeakCompensation,
+    SettingId::GamingMode,
+];
+
+/// What a touch can be, with the setting of the left earbud, the right earbud and a single button
+type Gesture = (fn() -> String, SettingId, SettingId, Option<SettingId>);
+
+const GESTURES: [Gesture; 4] = [
+    (
+        || fl!("gesture-tap"),
+        SettingId::LeftSinglePress,
+        SettingId::RightSinglePress,
+        Some(SettingId::SinglePress),
+    ),
+    (
+        || fl!("gesture-double-tap"),
+        SettingId::LeftDoublePress,
+        SettingId::RightDoublePress,
+        Some(SettingId::DoublePress),
+    ),
+    (
+        || fl!("gesture-triple-tap"),
+        SettingId::LeftTriplePress,
+        SettingId::RightTriplePress,
+        None,
+    ),
+    (
+        || fl!("gesture-hold"),
+        SettingId::LeftLongPress,
+        SettingId::RightLongPress,
+        Some(SettingId::MfbLongPress),
+    ),
+];
+
+const BUTTON_SETTINGS: [SettingId; 11] = [
+    SettingId::LeftSinglePress,
+    SettingId::RightSinglePress,
+    SettingId::SinglePress,
+    SettingId::LeftDoublePress,
+    SettingId::RightDoublePress,
+    SettingId::DoublePress,
+    SettingId::LeftTriplePress,
+    SettingId::RightTriplePress,
+    SettingId::LeftLongPress,
+    SettingId::RightLongPress,
+    SettingId::MfbLongPress,
+];
+
+const CARDS: [Card; 6] = [
     Card {
         settings: &[
             SettingId::Volume,
@@ -40,6 +94,14 @@ const CARDS: [Card; 4] = [
     Card {
         settings: &[SettingId::PresetEqualizerProfile],
         category: CategoryId::Equalizer,
+    },
+    Card {
+        settings: &SOUND_SWITCHES,
+        category: CategoryId::Miscellaneous,
+    },
+    Card {
+        settings: &BUTTON_SETTINGS,
+        category: CategoryId::ButtonConfiguration,
     },
     Card {
         settings: &[
@@ -261,8 +323,23 @@ impl DeviceSettingsModel {
     }
 
     pub fn battery_pills<'a, M: 'a>(&self) -> Element<'a, M> {
-        let pills = self
-            .batteries()
+        let batteries = self.batteries();
+        // earbuds get a tile for each side and the case, since one side can be much lower
+        if batteries.iter().any(|(side, ..)| !side.is_empty()) {
+            let tiles = batteries
+                .into_iter()
+                .map(|(side, percent, charging)| {
+                    let label = match side {
+                        "L " => fl!("left-earbud"),
+                        "R " => fl!("right-earbud"),
+                        _ => fl!("charging-case"),
+                    };
+                    widgets::battery_tile(label, percent, charging)
+                })
+                .collect::<Vec<_>>();
+            return widget::row(tiles).spacing(8).into();
+        }
+        let pills = batteries
             .into_iter()
             .map(|(side, percent, charging)| {
                 let level = format!("{percent}%");
@@ -322,7 +399,9 @@ impl DeviceSettingsModel {
         for dashboard_card in &CARDS {
             if matches!(
                 dashboard_card.category,
-                CategoryId::Equalizer | CategoryId::DualConnections
+                CategoryId::Equalizer
+                    | CategoryId::DualConnections
+                    | CategoryId::ButtonConfiguration
             ) {
                 continue;
             }
@@ -400,6 +479,7 @@ impl DeviceSettingsModel {
             CategoryId::Equalizer => self.view_equalizer_card(),
             CategoryId::Lights => self.view_lights_card(opens_pages),
             CategoryId::DualConnections => self.view_devices_card(),
+            CategoryId::ButtonConfiguration => self.view_buttons_card(opens_pages),
             _ => self.view_controls_card(dashboard_card.category, &present, opens_pages),
         })
     }
@@ -417,10 +497,12 @@ impl DeviceSettingsModel {
             let setting_id = *setting_id;
             match &setting.variant_state {
                 SettingVariantUiState::Toggle { value } => {
-                    let icon = if setting_id == SettingId::BassUp {
-                        Icon::Bass
-                    } else {
-                        Icon::Bluetooth
+                    let icon = match setting_id {
+                        SettingId::BassUp => Icon::Bass,
+                        SettingId::SurroundSound => Icon::Surround,
+                        SettingId::GamingMode => Icon::Gamepad,
+                        id if SOUND_SWITCHES.contains(&id) => Icon::Playing,
+                        _ => Icon::Bluetooth,
                     };
                     tiles.push(widgets::square_toggle(
                         setting.translated_name.clone(),
@@ -471,6 +553,90 @@ impl DeviceSettingsModel {
             column = column.push(link_row(category.translate(), Page::Category(category)));
         }
         card(column)
+    }
+
+    /// What each touch on the earbuds does, laid out as they are worn so left and right are never mixed up
+    fn view_buttons_card(&self, opens_pages: bool) -> Element<'_, Message> {
+        let present = |id: SettingId| self.settings.contains_key(&id);
+        let sided = GESTURES
+            .iter()
+            .any(|(_, left, right, _)| present(*left) || present(*right));
+        let mut column = widget::column![].spacing(16);
+        if sided {
+            column = column.push(
+                widget::row![
+                    widget::text::caption(fl!("left-earbud")).width(Length::Fill),
+                    widget::text::caption(fl!("right-earbud")).width(Length::Fill),
+                ]
+                .spacing(12),
+            );
+        }
+        for (name, left, right, single) in GESTURES {
+            let ids = if sided {
+                vec![left, right]
+            } else {
+                single.into_iter().collect()
+            };
+            if !ids.iter().any(|id| present(*id)) {
+                continue;
+            }
+            let pickers = ids
+                .into_iter()
+                .map(|id| self.action_picker(id))
+                .collect::<Vec<_>>();
+            column = column.push(
+                widget::column![
+                    widget::text::heading(name()),
+                    widget::row(pickers).spacing(12)
+                ]
+                .spacing(6),
+            );
+        }
+        if opens_pages
+            && !self
+                .page_settings(CategoryId::ButtonConfiguration)
+                .is_empty()
+        {
+            column = column.push(link_row(
+                CategoryId::ButtonConfiguration.translate(),
+                Page::Category(CategoryId::ButtonConfiguration),
+            ));
+        }
+        card(column)
+    }
+
+    /// The action of one touch, changed from a menu
+    fn action_picker(&self, setting_id: SettingId) -> Element<'_, Message> {
+        let empty = || widget::space().width(Length::Fill).into();
+        match self.settings.get(&setting_id).map(|s| &s.variant_state) {
+            Some(SettingVariantUiState::Select { setting, value }) => {
+                let selected = setting.options.iter().position(|option| option == value);
+                let options = setting.options.clone();
+                widget::dropdown(&setting.localized_options, selected, move |index| {
+                    Message::SetSetting(setting_id, options[index].clone().into())
+                })
+                .width(Length::Fill)
+                .into()
+            }
+            Some(SettingVariantUiState::OptionalSelect { setting, value }) => {
+                let labels = [fl!("none")]
+                    .into_iter()
+                    .chain(setting.localized_options.iter().cloned())
+                    .collect::<Vec<_>>();
+                let selected = value
+                    .as_deref()
+                    .and_then(|value| setting.options.iter().position(|option| option == value))
+                    .map_or(0, |position| position + 1);
+                let options = setting.options.clone();
+                widget::dropdown(labels, Some(selected), move |index| {
+                    let value = index.checked_sub(1).map(|index| options[index].clone());
+                    Message::SetSetting(setting_id, value.into())
+                })
+                .width(Length::Fill)
+                .into()
+            }
+            _ => empty(),
+        }
     }
 
     fn setting_section<'a>(&'a self, setting: &'a SettingUiState) -> Element<'a, Message> {
